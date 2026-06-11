@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RuView — WiFi DensePose · See Through Walls</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<header id="topbar">
+  <div class="brand"><span class="pi">π</span> RuView <span class="dim">· WiFi DensePose</span></div>
+  <div class="badges">
+    <span class="badge live" id="badge-live">● LIVE</span>
+    <span class="badge">CSI 56 subcarriers</span>
+    <span class="badge">2.4 GHz ch 6</span>
+  </div>
+</header>
+
+<aside id="panel">
+  <h2>WIFI SENSING</h2>
+
+  <div class="row"><span>Presence</span><b id="m-presence" class="green">—</b></div>
+  <div class="row"><span>Persons</span><b id="m-persons">—</b></div>
+  <div class="row"><span>Breathing</span><b id="m-breath">— bpm</b></div>
+  <div class="row"><span>Heart rate</span><b id="m-heart">— bpm</b></div>
+  <div class="row"><span>RSSI</span><b id="m-rssi">— dBm</b></div>
+  <div class="row"><span>Confidence</span><b id="m-conf">—</b></div>
+
+  <h3>CSI AMPLITUDE</h3>
+  <canvas id="csi" width="220" height="48"></canvas>
+
+  <h3>TARGETS</h3>
+  <div id="targets"></div>
+
+  <h3>PRESENCE</h3>
+  <button id="btn-wall" class="primary">WALL: ON</button>
+  <button id="btn-pause">PAUSE</button>
+  <button id="btn-person">ADD PERSON</button>
+
+  <div class="hint">drag — orbit · wheel — zoom<br>?ws=ws://host:port for live CSI feed</div>
+</aside>
+
+<footer id="statusbar">
+  <span class="chip"><i class="dot g"></i> Through-Wall Detection</span>
+  <span class="chip amber">ESP32 MESH · 3 NODES</span>
+  <span class="chip"><i class="dot b"></i> Multistatic Fusion</span>
+  <span class="chip"><i class="dot g"></i> Pose Tracker · 17 keypoints</span>
+  <span class="chip" id="fps">— fps</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
