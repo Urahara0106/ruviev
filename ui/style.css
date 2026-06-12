@@ -73,6 +73,8 @@ button {
 button:hover { background: rgba(25, 50, 65, .9); }
 button.primary { color: #06130c; background: #27e07c; border-color: #27e07c; font-weight: 700; }
 button.primary:hover { background: #3cf38f; }
+button.on { color: #0a1014; background: #ffb347; border-color: #ffb347; font-weight: 700; }
+button.on:hover { background: #ffc46b; }
 
 .hint { margin-top: 12px; font-size: 9px; line-height: 1.6; color: #3d5462; text-align: center; }
 

@@ -64,6 +64,8 @@ function glowSprite(r, g, b) {
 const SPR_GREEN = glowSprite(40, 224, 120);
 const SPR_CYAN = glowSprite(80, 190, 255);
 const SPR_WHITE = glowSprite(220, 235, 230);
+const SPR_AMBER = glowSprite(255, 175, 60);
+const SPR_RED = glowSprite(255, 75, 55);
 
 function sprite(spr, p, size, alpha) {
   if (!p || alpha <= 0.01) return;
@@ -107,6 +109,7 @@ const NODES = [           // ESP32 sensing nodes on the floor
 ];
 const WALL = { x: 2.6, z0: -5, z1: 5, h: 2.3 };   // through-wall demo plane
 let wallOn = true, paused = false, simTime = 0;
+let viewMode = "sense";   // "sense" | "breath" | "tomo"
 
 /* floor dot grid */
 const FLOOR = [];
@@ -180,7 +183,8 @@ function makePerson(id, opts) {
       oy: (Math.random() - 0.5) * 0.16, oz: (Math.random() - 0.5) * 0.16,
       tw: Math.random() * Math.PI * 2,
     });
-  return Object.assign({ id, cloud, kp: null, live: false }, opts);
+  return Object.assign(
+    { id, cloud, kp: null, live: false, bpm: 12.5 + Math.random() * 4.5 }, opts);
 }
 
 let persons = [
@@ -231,7 +235,77 @@ function drawFloor(t, poses) {
       amp += 0.8 * Math.exp(-r * r * 2.2);
     }
     const p = project(d.x, 0, d.z);
-    if (p) sprite(SPR_GREEN, p, 0.10 * Math.min(1.6, 0.55 + amp), Math.min(0.95, amp));
+    if (!p) continue;
+    if (viewMode === "breath") {
+      // breathing heatmap: warm bloom pulsing at each person's breath rate
+      let h = 0;
+      for (let i = 0; i < poses.length; i++) {
+        const ps = poses[i], pr = persons[i];
+        const ph = 0.5 + 0.5 * Math.sin(t * pr.bpm / 60 * 2 * Math.PI);
+        const r2 = (d.x - ps.x) ** 2 + (d.z - ps.z) ** 2;
+        h += (0.35 + 0.65 * ph) * Math.exp(-r2 / 0.9);
+      }
+      sprite(SPR_GREEN, p, 0.09, Math.min(0.5, amp * 0.45));
+      if (h > 0.04) sprite(SPR_AMBER, p, 0.11 + 0.05 * h, Math.min(1, h));
+      if (h > 0.55) sprite(SPR_RED, p, 0.13, Math.min(1, (h - 0.55) * 1.8));
+    } else {
+      sprite(SPR_GREEN, p, 0.10 * Math.min(1.6, 0.55 + amp), Math.min(0.95, amp));
+    }
+  }
+}
+
+/* ---------- RF tomography (voxel attenuation grid + link mesh) ---------- */
+const ANCHORS = [];
+for (let i = 0; i <= 5; i++) ANCHORS.push([-8 + i * 3.2, -5], [-8 + i * 3.2, 5]);
+ANCHORS.push([-8, 0], [8, 0]);
+
+function heatColor(v, a) {
+  const s = [[15, 45, 90], [25, 170, 125], [235, 210, 60], [255, 70, 40]];
+  const f = Math.min(0.999, Math.max(0, v)) * (s.length - 1);
+  const i = f | 0, u = f - i;
+  const c = s[i].map((x, k) => Math.round(x + (s[i + 1][k] - x) * u));
+  return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+}
+
+function distSeg(ax, az, bx, bz, px, pz) {
+  const dx = bx - ax, dz = bz - az;
+  const u = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(px - (ax + u * dx), pz - (az + u * dz));
+}
+
+function drawTomography(t, poses) {
+  ctx.globalCompositeOperation = "source-over";
+  const st = 0.5;
+  for (let x = -8; x < 8; x += st) {
+    for (let z = -5; z < 5; z += st) {
+      const cx = x + st / 2, cz = z + st / 2;
+      let v = 0.05 + 0.025 * Math.sin(cx * 1.4 + cz * 0.9 + t * 0.8);
+      for (const ps of poses)
+        v += Math.exp(-((cx - ps.x) ** 2 + (cz - ps.z) ** 2) / 0.55);
+      v = Math.min(1, v);
+      const q = [project(x, 0, z), project(x + st, 0, z),
+                 project(x + st, 0, z + st), project(x, 0, z + st)];
+      if (!q.every(Boolean)) continue;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = heatColor(v, 0.12 + 0.72 * v);
+      ctx.beginPath();
+      q.forEach((c, i) => i ? ctx.lineTo(c.x, c.y) : ctx.moveTo(c.x, c.y));
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(60,120,160,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation = "lighter";
+  for (const n of NODES) {                  // node→anchor RF link mesh
+    for (const [ax, az] of ANCHORS) {
+      let block = 0;
+      for (const ps of poses)
+        block += Math.exp(-(distSeg(n.x, n.z, ax, az, ps.x, ps.z) ** 2) / 0.18);
+      block = Math.min(1, block);
+      poly3([[n.x, 0.9, n.z], [ax, 0.9, az]],
+        block > 0.3 ? "#ff6a45" : "#3fa9e8",
+        1, block > 0.3 ? 0.10 + 0.30 * block : 0.06);
+    }
   }
 }
 
@@ -305,13 +379,29 @@ function drawPerson(p, pose, t) {
     const jz = A[2] + (B[2] - A[2]) * c.t + c.oz * tw;
     sprite(spr, project(jx, jy, jz), 0.045, 0.18 + 0.4 * tw);
   }
+  if (viewMode === "breath") {              // pulsing chest ring at breath rate
+    const c5 = pose.kp[5], c6 = pose.kp[6];
+    const chest = [(c5[0] + c6[0]) / 2, (c5[1] + c6[1]) / 2 - 0.12, (c5[2] + c6[2]) / 2];
+    const ph = Math.sin(t * p.bpm / 60 * 2 * Math.PI);
+    const R = 0.30 + 0.06 * ph;
+    const ring = [];
+    for (let i = 0; i <= 28; i++) {
+      const a = i / 28 * Math.PI * 2;
+      ring.push([chest[0] + R * Math.cos(a), chest[1], chest[2] + R * Math.sin(a)]);
+    }
+    poly3(ring, "#ffb347", 1.6, 0.35 + 0.30 * ph);
+    sprite(SPR_AMBER, project(...chest), 0.22 + 0.08 * ph, 0.55);
+  }
   const head = project(pose.kp[0][0], pose.kp[0][1] + 0.32, pose.kp[0][2]);
   if (head) {
     ctx.globalAlpha = 0.85;
-    ctx.fillStyle = throughWall ? "#6fd6ff" : "#27e07c";
+    ctx.fillStyle = viewMode === "breath" ? "#ffb347"
+      : throughWall ? "#6fd6ff" : "#27e07c";
     ctx.font = `${Math.max(9, 0.085 * head.s)}px monospace`;
     ctx.textAlign = "center";
-    const tag = p.live ? "LIVE" : throughWall ? "THROUGH-WALL" : p.mode.toUpperCase();
+    const tag = viewMode === "breath"
+      ? `${(p.bpm + 0.3 * Math.sin(t * 0.1 + p.id)).toFixed(1)} bpm`
+      : p.live ? "LIVE" : throughWall ? "THROUGH-WALL" : p.mode.toUpperCase();
     ctx.fillText(`ID ${p.id} · ${tag}`, head.x, head.y);
   }
 }
@@ -377,6 +467,13 @@ $("btn-wall").onclick = () => {
   wallOn = !wallOn;
   $("btn-wall").textContent = wallOn ? "WALL: ON" : "WALL: OFF";
 };
+const setMode = m => {
+  viewMode = viewMode === m ? "sense" : m;
+  $("btn-breath").classList.toggle("on", viewMode === "breath");
+  $("btn-tomo").classList.toggle("on", viewMode === "tomo");
+};
+$("btn-breath").onclick = () => setMode("breath");
+$("btn-tomo").onclick = () => setMode("tomo");
 $("btn-person").onclick = () => {
   const id = Math.max(...persons.map(p => p.id)) + 1;
   persons.push(makePerson(id, {
@@ -408,9 +505,13 @@ function frame(now) {
   const poses = persons.map(p => personWorldPose(p, t));
 
   ctx.globalCompositeOperation = "lighter";
-  drawFloor(t, poses);
-  drawDome(NODES[1].x, NODES[1].z, 2.4, t);
-  drawDome(NODES[2].x, NODES[2].z, 4.2, t * 0.8);
+  if (viewMode === "tomo") {
+    drawTomography(t, poses);
+  } else {
+    drawFloor(t, poses);
+    drawDome(NODES[1].x, NODES[1].z, 2.4, t);
+    drawDome(NODES[2].x, NODES[2].z, 4.2, t * 0.8);
+  }
   drawNodes(t);
   ctx.globalCompositeOperation = "source-over";
   drawWall();
